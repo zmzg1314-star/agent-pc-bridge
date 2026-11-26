@@ -8,6 +8,13 @@ work to the **Antigravity CLI (`agy`)** over SSH: Gemini, Claude and GPT
 models, running under your own account, on your own machine. You keep talking
 to your agent; the bridge handles the computer.
 
+**All your AI memberships, one door.** The memberships you already pay for
+sit scattered across apps — Gemini inside your Google AI Pro, Claude hiding
+inside Antigravity's model list, and so on — and normally only you, clicking
+by hand, can spend them. Your computer is where they all live. This bridge
+hands their dispatch rights to your agent: once it can reach your computer,
+it can call every membership your computer holds, through a single command.
+
 Under the hood it solves the one thing that makes this impossible out of the
 box: `agy` refuses to run under an SSH session (see below).
 
@@ -24,7 +31,8 @@ box: `agy` refuses to run under an SSH session (see below).
   automation, without touching your password.
 - **A whole model roster through one door.** Everything `agy` can call is
   dispatchable, including Claude Opus / Sonnet and GPT-OSS, selectable per
-  task with `--model` — all under your own Antigravity entitlement.
+  task with `--model`. No separate API keys, no second subscriptions — the
+  calls ride on the memberships you already have.
 - **The pitfalls are already mapped.** Non-ASCII usernames, `scp` refusals,
   encoding-mangled paths, `-Principal` errors, CLIXML noise: each one is
   documented below with the defence that actually works.
