@@ -128,7 +128,7 @@ machine reaching *into* the PC, not for software already inside it.
 ### 0. Prepare on the agent machine
 
 - Your agent must run on a machine that can execute shell commands and SSH —
-  a Linux host with `bash`, `python3` and GNU `base64` (see Requirements).
+  a Linux host with `bash` and `python3` (see Requirements).
   A web-only chat window cannot use this bridge.
 - Install [Tailscale](https://tailscale.com) on **both** machines, signed in
   to the same account, and download or clone this repo on both.
@@ -357,8 +357,11 @@ power pointed at exactly one trusted agent.
   command by design — whoever can call it already has command execution.
   The `agy` prompt, by contrast, is never interpolated into a command
   line: it travels as base64 and is handed to `agy` as a process argument
-  by a PowerShell runner, so quotes and newlines in a prompt cannot break
-  out and execute. Still, never feed either script instructions from
+  by a PowerShell runner, so a prompt cannot break out and execute as a
+  command. Quotes inside a prompt are live-tested on the author's setup;
+  newlines are excluded by the same design (the prompt never passes
+  through a command line at all), though they have not been separately
+  live-tested. Still, never feed either script instructions from
   untrusted sources (web pages, emails, other people's messages) — a
   prompt is an instruction to a model that can act. Both scripts clean up
   their per-run files and scheduled task on exit; if a run is killed
@@ -386,9 +389,9 @@ power pointed at exactly one trusted agent.
   SSH
 - Tailscale on both machines (or another private network, if you adjust the
   firewall range in `setup.ps1`)
-- On the agent side: **Linux** with `bash`, OpenSSH client, `python3`, and
-  GNU `base64` (the scripts use `base64 -w0`; macOS's BSD `base64` is not
-  compatible)
+- On the agent side: **Linux** with `bash`, OpenSSH client and `python3`
+  (the scripts do all base64 encoding through `python3`, so no particular
+  `base64` binary is required)
 - For the `agy` adapter only: the Antigravity CLI installed at
   `%LOCALAPPDATA%\agy\bin\agy.exe` on the PC and signed in once in a desktop
   terminal
