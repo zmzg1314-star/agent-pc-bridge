@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  One-time PC-side setup for antigravity-ssh-bridge.
+  One-time PC-side setup for agent-pc-bridge.
 
 .DESCRIPTION
-  Run once, in an ELEVATED PowerShell on the Windows PC that hosts the
-  Antigravity CLI. It will:
+  Run once, in an ELEVATED PowerShell on the Windows PC your agent should
+  connect to. It will:
     1. Install and start the OpenSSH Server, set to start automatically.
     2. Add a firewall rule that allows SSH (TCP 22) ONLY from the Tailscale
        CGNAT range 100.64.0.0/10. Port 22 is never exposed to the internet.
@@ -14,8 +14,9 @@
          - other accounts  -> %USERPROFILE%\.ssh\authorized_keys
     4. Print a verification summary to report back to the agent side.
 
-  It does NOT touch your Antigravity login. Log in to `agy` once yourself,
-  interactively, in a desktop terminal — the bridge borrows that session.
+  It does NOT touch any tool sign-ins. If you later use the optional `agy`
+  adapter, log in to `agy` once yourself, interactively, in a desktop
+  terminal — the bridge borrows that session.
 
 .EXAMPLE
   .\setup.ps1 -PublicKey "ssh-ed25519 AAAAC3... agent@machine"
@@ -79,6 +80,7 @@ Write-Host "User name     : $env:USERNAME"
 Write-Host "sshd status   : $((Get-Service sshd).Status)"
 Write-Host "Port 22 local : $($test.TcpTestSucceeded)"
 Write-Host ""
-Write-Host "Report the computer name and user name above to the agent side,"
-Write-Host "and make sure you have run 'agy' once in a desktop terminal and"
-Write-Host "completed its Google sign-in. Setup is done."
+Write-Host "Report the computer name and user name above to the agent side."
+Write-Host "[OK] SSH is up — your agent can connect now. Setup is done."
+Write-Host "[Optional] Only if you plan to use the agy adapter: run 'agy' once"
+Write-Host "in a desktop terminal and complete its Google sign-in."
