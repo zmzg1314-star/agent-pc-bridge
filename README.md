@@ -240,6 +240,28 @@ home desktop). The procedure below is the exact one used there, but it is a
 manual procedure — this repo does not bundle a one-click installer for it
 yet.
 
+### Before you start: the connection has two sides
+
+Installing the server is only half of this layer. Two things must both
+happen before your agent gains eyes and hands:
+
+1. **On the PC**: install and start the Windows-MCP server (the steps
+   below).
+2. **In your agent**: register that server as an MCP server — the
+   endpoint from step 3 below, with the key presented as a Bearer
+   token — using whatever "add MCP server" setting your agent provides.
+
+That second step has a hard precondition: **your agent must support
+adding MCP servers at all.** If it does not, this layer will never
+become available to it, no matter how correctly the server is installed
+on the PC.
+
+How to tell whether it worked: after connecting, tools such as
+**Snapshot**, **Click** and **Type** appear in your agent's tool list.
+If you installed the server and your agent's abilities are unchanged,
+the server is up but your agent is not connected to it yet — finish
+step 2 (or check whether your agent supports it).
+
 ### Set it up (on the Windows PC)
 
 1. Install it as a `uv` tool (if PyPI is slow or unreachable from your
