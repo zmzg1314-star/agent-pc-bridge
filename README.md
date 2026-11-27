@@ -44,8 +44,9 @@ an optional adapter on top of the bridge, with its own requirements.
 - **The pitfalls are already mapped.** Non-ASCII usernames, `scp` refusals,
   encoding-mangled paths, `-Principal` errors, CLIXML noise: each one is
   documented below with the defence that actually works.
-- **Safe defaults.** SSH is firewalled to your private (Tailscale) network
-  only, key-only login, zero credentials in any file.
+- **Safe defaults.** `setup.ps1` firewalls SSH to your private (Tailscale)
+  network only — including disabling Windows' built-in any-address SSH rule —
+  and disables password login. Zero credentials in any file.
 
 ## Two layers — don't confuse them
 
@@ -69,7 +70,7 @@ name. Everything below works with any agent that can run shell commands.
 | SSH remote commands & file transfer | ✅ Included (`setup.ps1`) |
 | Run a command inside the desktop session (scheduled-task bridge) | ✅ Included (`run-in-desktop-session.sh`) |
 | Antigravity CLI (`agy`) adapter | ✅ Included, optional (`agy-dispatch.sh`) — needs your own Google sign-in on the desktop |
-| GUI control (screenshots, clicks via Windows-MCP) | 🔶 Works in the author's setup; scripts/docs not bundled in this repo yet — treat as planned, not included |
+| GUI control (screenshots, clicks via Windows-MCP) | 🔶 Documented below as a manual procedure; verified in the author's setup on two PCs — a one-click installer is not bundled yet |
 
 ## The problem the bridge solves
 
@@ -114,7 +115,7 @@ yourself.
 
 | File | Runs on | Purpose |
 |---|---|---|
-| `setup.ps1` | **Windows PC** — you, once, in an elevated PowerShell | Installs OpenSSH Server, scopes the firewall to your private network, installs your agent's SSH public key, verifies everything |
+| `setup.ps1` | **Windows PC** — you, once, in an elevated PowerShell | Installs OpenSSH Server, scopes the firewall to your private network (and disables the built-in any-address rule), disables password login, installs your agent's SSH public key, verifies the local setup |
 | `run-in-desktop-session.sh` | **Agent machine** (bash) | Runs one command inside the PC's desktop session through the bridge and prints its output |
 | `agy-dispatch.sh` | **Agent machine** (bash) | The `agy` adapter: sends one task to Antigravity CLI through the bridge and prints the result |
 
@@ -124,27 +125,44 @@ machine reaching *into* the PC, not for software already inside it.
 
 ## Quick start (no Google account, no `agy`)
 
+### 0. Prepare on the agent machine
+
+- Your agent must run on a machine that can execute shell commands and SSH —
+  a Linux host with `bash`, `python3` and GNU `base64` (see Requirements).
+  A web-only chat window cannot use this bridge.
+- Install [Tailscale](https://tailscale.com) on **both** machines, signed in
+  to the same account, and download or clone this repo on both.
+- If the agent machine has no SSH key pair yet, generate one
+  (`ssh-keygen -t ed25519`). You will need the contents of the **public** key
+  file (`~/.ssh/id_ed25519.pub`) in the next step — never share the private
+  key.
+
 ### 1. On the Windows PC
 
-- Install [Tailscale](https://tailscale.com) (or any private network you
-  trust) and note the PC's private IP.
-- In an **elevated** PowerShell, run:
+- Note this PC's Tailscale IPv4 address (`100.x.x.x`).
+- Open **PowerShell as Administrator** (right-click PowerShell → *Run as
+  administrator*), `cd` into the repo folder, and run (`-ExecutionPolicy
+  Bypass` stops Windows from blocking the script):
 
 ```powershell
-.\setup.ps1 -PublicKey "ssh-ed25519 AAAA... your-agent-public-key"
+powershell -ExecutionPolicy Bypass -File .\setup.ps1 -PublicKey "ssh-ed25519 AAAA... <paste the .pub contents>"
 ```
+
+- Note the `User name` printed at the end — the next step needs it exactly
+  as printed.
 
 ### 2. On the agent machine — prove the bridge
 
 ```bash
-export PC_BRIDGE_TARGET="you@100.x.x.x"   # Tailscale IP of the PC
+chmod +x run-in-desktop-session.sh agy-dispatch.sh
+export PC_BRIDGE_TARGET="WINUSER@100.x.x.x"   # 'User name' from setup.ps1 + the PC's Tailscale IP
 export PC_BRIDGE_KEY="$HOME/.ssh/id_ed25519"
 
-# 1) plain SSH works:
+# 1) plain SSH works (on first connect, check the fingerprint and type 'yes'):
 ssh -i "$PC_BRIDGE_KEY" "$PC_BRIDGE_TARGET" hostname
 
 # 2) a visible result — a file appears on your Windows Desktop:
-ssh -i "$PC_BRIDGE_KEY" "$PC_BRIDGE_TARGET" "echo Hello from your agent > %USERPROFILE%\Desktop\hello-from-agent.txt"
+ssh -i "$PC_BRIDGE_KEY" "$PC_BRIDGE_TARGET" 'echo Hello from your agent > "%USERPROFILE%\Desktop\hello-from-agent.txt"'
 
 # 3) the desktop-session runner works:
 ./run-in-desktop-session.sh "whoami"
@@ -158,8 +176,16 @@ it the repo link and say "run this". Give it a task, for example:
 > Desktop, then run `whoami` through the desktop-session runner and show me
 > both results."
 
-Programs launched through the runner run in your desktop session, so GUI
-programs started this way (e.g. `notepad`) do appear on your screen.
+Programs launched through the runner execute in your desktop session (so
+GUI apps do appear on your screen). Completion is signalled by a done-file
+carrying the command's exit code, so silent commands return promptly with
+no output, failures propagate their exit code to the agent side, and long
+output is returned whole when the command finishes — never truncated
+mid-run. For a GUI app, "finished" means the app was closed. The command
+is a single `cmd.exe` command line (compound commands with `&&` work);
+it is shipped to the PC as base64 and written to a file there, so quotes
+and non-ASCII text survive intact. Each run uses a unique task name and
+removes its launcher, output files and scheduled task when it exits.
 
 ## Optional adapter: Antigravity CLI (`agy`)
 
@@ -196,6 +222,83 @@ export AGY_BRIDGE_KEY="$HOME/.ssh/id_ed25519"
 ./agy-dispatch.sh --model claude-sonnet-5-5-medium "Review this plan: ..."
 ```
 
+## Optional layer: GUI control (Windows-MCP)
+
+The bridge gets your agent *into* the PC; it does not give it eyes or
+hands. For that, the author's setup uses
+[Windows-MCP](https://pypi.org/project/windows-mcp/), an open-source MCP
+server for Windows that exposes the desktop as tools:
+
+- **Snapshot** — the UI Automation tree of the desktop (windows, buttons,
+  text fields, each with labels your agent can address), plus
+  **Screenshot** for pixels when the tree is not enough.
+- **Input tools** — Click, Type, Shortcut and friends, so the agent can
+  operate GUI apps that have no CLI at all.
+
+Status: **verified in the author's setup on two PCs** (a work laptop and a
+home desktop). The procedure below is the exact one used there, but it is a
+manual procedure — this repo does not bundle a one-click installer for it
+yet.
+
+### Set it up (on the Windows PC)
+
+1. Install it as a `uv` tool (if PyPI is slow or unreachable from your
+   network, point `uv` at a mirror index you trust):
+
+   ```powershell
+   uv tool install windows-mcp
+   ```
+
+2. Create the config at `%USERPROFILE%\.windows-mcp\config.toml`. Generate
+   a long random key and save it as `%USERPROFILE%\.windows-mcp\auth-key.txt`
+   (your agent's MCP client will present the same key — store it on the
+   agent side, never in a repo), and lock the server down:
+
+   ```toml
+   [security]
+   ip_allowlist = ["100.x.x.x"]   # your agent machine's private IP, only
+
+   [tools]
+   exclude = ["PowerShell", "Registry"]
+   ```
+
+   The exclusions matter: with the shell and registry tools removed, the
+   GUI server cannot be talked into becoming a second, unaudited command
+   channel.
+
+3. Install it as a resident service, bound to the PC's **private
+   (Tailscale) IP only**:
+
+   ```powershell
+   windows-mcp install --transport streamable-http --host <pc-private-ip> --port 8000
+   ```
+
+   This creates a per-user scheduled task (`windows-mcp-server`) that
+   starts it at every logon. The endpoint is then
+   `http://<pc-private-ip>:8000/mcp`. Never bind it to a public interface.
+
+### How your agent uses it
+
+Any MCP client connects to that endpoint with the header
+`Authorization: Bearer <your key>`. The working loop is: **Snapshot** to
+see the current UI tree → address an element by its label → **Click** /
+**Type** → **Screenshot** to verify the result.
+
+Two behaviours worth knowing before you rely on it:
+
+- **Input is consent-gated.** Click/Type first claim control of the
+  desktop behind a short countdown; if you move the mouse, control returns
+  to you. Don't demo input actions while someone is actively using the
+  machine.
+- **Stale control leases happen.** If an earlier session died while
+  holding control, input calls return `CONTROL_PREEMPTED`. Release the
+  lease (the server's ControlStatus tool, with `release: true`) and retry.
+
+And the standing warning, now with teeth: with GUI control attached, your
+agent can **see everything on your screen** and click anywhere you could.
+The allowlist, the key, and the tool exclusions above are what keep that
+power pointed at exactly one trusted agent.
+
 ## Gotchas (each of these cost real debugging time)
 
 1. **IDE login ≠ CLI-over-SSH login.** Signing in inside the Antigravity IDE
@@ -231,33 +334,64 @@ export AGY_BRIDGE_KEY="$HOME/.ssh/id_ed25519"
 - **SSH connects but the runner returns nothing** — check that the PC is
   signed in to the desktop (the bridge runs in the interactive session; a
   signed-out PC has no session to borrow).
-- **Host key verification failed after the agent machine rebooted** — its
-  `known_hosts` may have been reset. Re-verify the PC's identity out of band,
-  then reconnect once with `-o StrictHostKeyChecking=accept-new`.
+- **Host key verification failed** — if the agent machine's `known_hosts`
+  was reset, verify the PC's identity out of band, then reconnect once with
+  `-o StrictHostKeyChecking=accept-new`. If instead the PC's key has
+  *changed* (a conflict), `accept-new` will not override it: verify out of
+  band, remove the stale entry with `ssh-keygen -R <PC-IP>`, then reconnect.
 
 ## Security notes
 
-- `setup.ps1` scopes the SSH firewall rule to the Tailscale CGNAT range
-  (`100.64.0.0/10`). Never expose Windows SSH port 22 to the public internet.
-- Key-only authentication; the public key for admin accounts goes to
-  `C:\ProgramData\ssh\administrators_authorized_keys` with tight ACLs
+- `setup.ps1` adds an SSH firewall rule scoped to the Tailscale CGNAT range
+  (`100.64.0.0/10`) **and disables Windows' built-in `OpenSSH-Server-In-TCP`
+  rule**, which otherwise allows port 22 from any address — adding a scoped
+  rule alone does not close that door. Never expose Windows SSH port 22 to
+  the public internet. Note that `100.64.0.0/10` still covers your whole
+  tailnet; to tighten further, restrict the rule to your agent machine's
+  exact IP and use Tailscale ACLs.
+- Key-only authentication: `setup.ps1` sets `PasswordAuthentication no` in
+  `C:\ProgramData\ssh\sshd_config`. The public key for admin accounts goes
+  to `C:\ProgramData\ssh\administrators_authorized_keys` with tight ACLs
   (Administrators + SYSTEM only), as OpenSSH on Windows requires.
+- **What the scripts do with your text.** The runner's argument *is* a
+  command by design — whoever can call it already has command execution.
+  The `agy` prompt, by contrast, is never interpolated into a command
+  line: it travels as base64 and is handed to `agy` as a process argument
+  by a PowerShell runner, so quotes and newlines in a prompt cannot break
+  out and execute. Still, never feed either script instructions from
+  untrusted sources (web pages, emails, other people's messages) — a
+  prompt is an instruction to a model that can act. Both scripts clean up
+  their per-run files and scheduled task on exit; if a run is killed
+  mid-flight, its files may remain under `%LOCALAPPDATA%\pc-bridge` or
+  `%LOCALAPPDATA%\agy-bridge` — treat leftovers there as sensitive.
+- **First-connect trust.** The scripts use
+  `-o StrictHostKeyChecking=accept-new` and `-o BatchMode=yes`: the first
+  connection trusts the PC's key as presented, and the agent's private key
+  is used unattended. Protect the agent machine and that key accordingly —
+  whoever holds them holds this bridge.
 - Whoever connects through this bridge acts **as you** on that PC — file
   access, command execution, and the abilities of anything already signed in
   there. Connect only your own agent, to your own PC, from machines you
   trust. With GUI control attached, the agent can also see whatever is on
   your screen.
-- Emergency stop: on the PC, `Stop-Service sshd` cuts the bridge off.
+- Emergency stop: on the PC, `Stop-Service sshd; Set-Service sshd
+  -StartupType Disabled` cuts the bridge off (`Stop-Service` alone is not
+  enough — setup sets `sshd` to start automatically at boot).
 - This repo intentionally contains no real IPs, hostnames, usernames, or
   credentials. Keep it that way in your forks.
 
 ## Requirements
 
-- Windows 10/11 PC, signed in to the desktop
-- A private path between the two machines (Tailscale recommended)
-- bash + OpenSSH client on the agent side
-- For the `agy` adapter only: the Antigravity CLI installed on the PC and
-  signed in once in a desktop terminal
+- Windows 10/11 PC, signed in to the desktop as the same account used for
+  SSH
+- Tailscale on both machines (or another private network, if you adjust the
+  firewall range in `setup.ps1`)
+- On the agent side: **Linux** with `bash`, OpenSSH client, `python3`, and
+  GNU `base64` (the scripts use `base64 -w0`; macOS's BSD `base64` is not
+  compatible)
+- For the `agy` adapter only: the Antigravity CLI installed at
+  `%LOCALAPPDATA%\agy\bin\agy.exe` on the PC and signed in once in a desktop
+  terminal
 
 ## License
 
